@@ -159,6 +159,41 @@ class ItemsTests(unittest.TestCase):
                          [("dmd_alone", "t1")])
         self.assertIn("'left': '100'", found[0]["reason"])
 
+    def folders(self, notes: dict, source: str = "PinballX", **over: object) -> list:
+        return [(one["group"], one["reason"]) for one in report.items_for(
+            says(), made(folders=notes, **over), None, cabinet.Cabinet(), source)]
+
+    def test_two_dmd_folders_where_one_was_meant_name_both_and_say_neither_came(self) -> None:
+        found = self.folders({"clash": [["A.FlexDMD", "B.FlexDMD"]]})
+
+        self.assertEqual(found, [(
+            "dmd_clash", "report.dmd_clash:{'names': \"report.and:{'names': 'A.FlexDMD', "
+                         "'last': 'B.FlexDMD'}\"}")])
+
+    def test_three_or_more_folders_say_none_came(self) -> None:
+        found = self.folders({"clash": [["A", "B", "C"]]})
+
+        self.assertEqual([group for group, _ in found], ["dmd_clash"])
+        self.assertTrue(found[0][1].startswith("report.dmd_clash_many:"))
+
+    def test_music_looked_for_where_vpx_stopped_reading_is_named(self) -> None:
+        self.assertEqual(self.folders({"old_music": True}), [("music_old", "report.music_old")])
+
+    def test_a_dmd_folder_the_source_never_had_names_the_source(self) -> None:
+        found = self.folders({"absent": ["Gone.FlexDMD"]})
+
+        self.assertEqual(found, [("dmd_missing", "report.dmd_missing:{'name': 'Gone.FlexDMD', "
+                                                 "'source': 'PinballX'}")])
+
+    def test_a_name_with_a_wildcard_or_a_game_already_held_is_not_missing(self) -> None:
+        self.assertEqual(self.folders({"absent": ["*.FlexDMD"]}), [])
+        self.assertEqual(self.folders({"absent": ["Gone.FlexDMD"]}, existing=True), [])
+
+    def test_another_build_still_carries_what_its_script_left(self) -> None:
+        found = self.folders({"old_music": True}, joined=True)
+
+        self.assertEqual([group for group, _ in found], ["music_old"])
+
 
 if __name__ == "__main__":
     unittest.main()

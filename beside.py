@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import finding
+from . import finding, script_folders
 
 ALIAS_FILE = "VPMAlias.txt"
 SCRIPTS_FOLDER = "Scripts"
@@ -60,6 +60,7 @@ class Beside:
     scripts: dict[str, Path] = field(default_factory=dict)
     settings: dict[str, dict[str, str]] = field(default_factory=dict)
     _dmd: dict[str, dict[str, Path]] = field(default_factory=dict)
+    _around: dict[str, dict[str, Path]] = field(default_factory=dict)
     # What was beside the tables and could not be read, said for the report.
     lost: list[dict[str, str]] = field(default_factory=list, compare=False)
 
@@ -83,6 +84,27 @@ class Beside:
             except OSError:
                 self._dmd[key] = {}
         return self._dmd[key]
+
+    def folders_in(self, folder: Path) -> dict[str, Path]:
+        """Every folder in `folder`, by name in any case."""
+        key = str(folder)
+        if key not in self._around:
+            try:
+                self._around[key] = {one.name.casefold(): one for one in finding.folders(folder)}
+            except OSError:
+                self._around[key] = {}
+        return self._around[key]
+
+    def dmd_named(self, table_file: str, script: script_folders.Named | None,
+                  ) -> tuple[list[Path], script_folders.Picked]:
+        """The folders beside the table that the names in its script pick, and what the
+        pick left over. They need no suffix: a script that names `MFDOOMDMD` means that
+        folder. Nothing where the script names none, or the table has no file."""
+        if not table_file or script is None or not script.dmd:
+            return [], script_folders.Picked()
+        here = self.folders_in(Path(table_file).parent)
+        picked = script_folders.pick(script.dmd, [one.name for one in here.values()])
+        return [here[name.casefold()] for name in picked.found], picked
 
     def asked_of(self, table_file: str) -> tuple[str, ...]:
         """The names to look for in one table's script: the scripts, the DMD folders that
