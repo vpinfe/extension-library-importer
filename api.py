@@ -1478,7 +1478,8 @@ def build(ctx: Any) -> None:
             progress.clear()
             report = adopt.run(ctx, library, systems, where, made,
                                move=mode in ("move", "in_place"), places=places,
-                               weigh=weigh, report=tell, halted=job.halt.is_set)
+                               weigh=weigh, report=tell, halted=job.halt.is_set,
+                               source=_name(ctx, reader))
             # Counted again from the plan the run was handed, so the report says what
             # was asked for beside what happened rather than what was hoped for.
             # A stopped run is short by what it was stopped before, which `left` says.

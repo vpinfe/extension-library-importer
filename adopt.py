@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
-from . import beside, cabinet, finding, logos, mapping, saved
+from . import beside, cabinet, finding, logos, mapping, saved, script_folders
 from . import report as asks
 from .plan import Held, Missing, history_for, missing_history, score_folders
 from .source import Note, SourceGame, SourceLibrary
@@ -57,6 +57,7 @@ class AdoptedRow(TypedDict):
     rom_there: NotRequired[bool]
     wheel: NotRequired[bool]
     kept: NotRequired[int]
+    folders: NotRequired[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,26 @@ def _bring_named(ctx: Any, game_id: str, kind: str, folder: str, names: list[str
     return 0
 
 
+def _bring_script_sets(ctx: Any, game_id: str, kind: str, folder: str, names: tuple[str, ...],
+                       loose: tuple[str, ...] = (),
+                       refused: list[str] | None = None) -> int:
+    """The folders in `folder` that the table's script names, and the loose files it
+    names, in any case and as the source spells them. A name that is not there is a set
+    the source never had."""
+    brought, seen = 0, set()
+    for name in names:
+        found = finding.child(folder, name)
+        if found is not None and found.is_dir() and found not in seen:
+            seen.add(found)
+            brought += _put(ctx, game_id, kind, found, "", refused)
+    for name in loose:
+        found = finding.child(folder, name)
+        if found is not None and found.is_file() and found not in seen:
+            seen.add(found)
+            brought += _put(ctx, game_id, kind, found, "", refused)
+    return brought
+
+
 def names_of(game: SourceGame, folder: str, rom: str, asked: str = "") -> list[str]:
     """What a set kept for a game may be called: its ROM, the folder it becomes, its game
     file, its title. In that order, because a ROM names one machine and a title names many."""
@@ -175,12 +196,15 @@ def names_of(game: SourceGame, folder: str, rom: str, asked: str = "") -> list[s
 def _bring_keyed(ctx: Any, game_id: str, game: SourceGame, folder: str, rom: str,
                  sources: dict[str, str], row: AdoptedRow,
                  kept: saved.Saved | None = None, named: tuple[str, ...] = (),
-                 asked: str = "", scores: bool = True) -> None:
+                 asked: str = "", scores: bool = True,
+                 script: script_folders.Named | None = None) -> None:
     """What a source keeps for a game by its ROM or its name, once the game file is in.
 
     A game with no ROM has nothing keyed on one, which is most of a library and not a
     failure; music and PUP packs are named for the game as often as for a ROM. `rom` is
-    the set PinMAME loads and `asked` the name the table gives where that differs.
+    the set PinMAME loads and `asked` the name the table gives where that differs. Music and
+    PUP packs the table's script names come first, as the script spells them; a table whose
+    script names none of that kind falls back to the names above.
     """
     rom_there = False
     if rom and sources.get("roms"):
@@ -191,12 +215,19 @@ def _bring_keyed(ctx: Any, game_id: str, game: SourceGame, folder: str, rom: str
     if rom and sources.get("altdata"):
         row["altdata"] = _bring_alt_data(ctx, game_id, rom, sources["altdata"], row["refused"])
     names = names_of(game, folder, rom, asked)
+    script = script or script_folders.Named()
     if sources.get("music"):
-        row["music"] = _bring_named(ctx, game_id, "music", sources["music"], names,
-                                    row["refused"])
+        row["music"] = (_bring_script_sets(ctx, game_id, "music", sources["music"],
+                                           script.music, script.music_files, row["refused"])
+                        if script.music or script.music_files
+                        else _bring_named(ctx, game_id, "music", sources["music"], names,
+                                          row["refused"]))
     if sources.get("pups"):
-        row["pups"] = _bring_named(ctx, game_id, "pup_pack", sources["pups"], names,
-                                   row["refused"])
+        row["pups"] = (_bring_script_sets(ctx, game_id, "pup_pack", sources["pups"],
+                                          script.pup, (), row["refused"])
+                       if script.pup
+                       else _bring_named(ctx, game_id, "pup_pack", sources["pups"], names,
+                                         row["refused"]))
     if scores and (sources.get("roms") or sources.get("user")):
         row["scores"] = _bring_scores(ctx, game_id, rom, sources, kept or saved.Saved(),
                                       named, rom_there, row["refused"])
@@ -204,7 +235,9 @@ def _bring_keyed(ctx: Any, game_id: str, game: SourceGame, folder: str, rom: str
 
 def _bring_beside(ctx: Any, game_id: str, game: SourceGame, table_id: str, rom: str,
                   named: tuple[str, ...], here: beside.Beside,
-                  refused: list[str] | None = None) -> None:
+                  refused: list[str] | None = None,
+                  script: script_folders.Named | None = None,
+                  notes: dict[str, Any] | None = None) -> None:
     """What the table needs to start that the source kept beside its tables.
 
     The name map's line for the ROM the table asks for, the scripts and DMD folders its
@@ -212,7 +245,13 @@ def _bring_beside(ctx: Any, game_id: str, game: SourceGame, table_id: str, rom: 
     scripts and folders are left as they are where the game already holds one. The settings
     go in only for a table this run added, and values the launcher already has make no
     file, so a table that was already there keeps what it has.
+
+    A DMD folder the script names comes first, by its name with no suffix needed; the
+    folders found by suffix stay as they were. A name that fits more than one folder picks
+    none, and a name that fits none is a folder the source never had. Both are put on
+    `notes` for the report.
     """
+    script = script or script_folders.Named()
     real = here.real_rom(rom)
     if rom and real:
         try:
@@ -223,8 +262,14 @@ def _bring_beside(ctx: Any, game_id: str, game: SourceGame, table_id: str, rom: 
             _refuse(ctx, refused, ctx.t("refused.rom_map"), exc)
     for one in here.scripts_for(named):
         _put(ctx, game_id, "scripts", one, "", refused)
-    for one in here.dmd_for(game.table_file, named):
+    chosen, picked = here.dmd_named(game.table_file, script)
+    for one in dict.fromkeys([*chosen, *here.dmd_for(game.table_file, named)]):
         _put(ctx, game_id, "dmd_content", one, "", refused)
+    if notes is not None:
+        if picked.clashes:
+            notes["clash"] = picked.clashes
+        if picked.absent:
+            notes["absent"] = picked.absent
     keys = (rom,) if rom else (Path(game.table_file).stem,) if game.table_file else ()
     wanted = here.settings_for(*keys, program=_program_of(ctx, table_id)) if table_id else {}
     if wanted:
@@ -439,19 +484,33 @@ def _asked(kept: saved.Saved | None, here: beside.Beside | None = None,
     return (*(kept.names if kept else ()), *(here.asked_of(table_file) if here else ()))
 
 
-def _named_in(ctx: Any, game: SourceGame, kept: saved.Saved | None,
-              here: beside.Beside | None = None) -> tuple[str, ...]:
-    """What a table that is already in the library mentions, for a fill that does not add
-    its file again."""
-    asked = _asked(kept, here, game.table_file)
-    if not game.table_file or not asked:
-        return ()
+def _read_script(ctx: Any, game: SourceGame, kept: saved.Saved | None,
+                 here: beside.Beside | None = None,
+                 ) -> tuple[tuple[str, ...], script_folders.Named]:
+    """What a table's script mentions among what the run looks for, and the folders it
+    names. Read before the game file is added, which a move takes out of the source, and
+    used for a table that is already in the library, whose file is not added again."""
+    if not game.table_file:
+        return (), script_folders.Named()
     try:
-        read = ctx.games.reads_of([game.table_file], asked)
+        read = ctx.games.script_reads_of([game.table_file], _asked(kept, here, game.table_file))
     except Exception as exc:
-        ctx.logger.warning("%s could not be read for what it saved: %s", game.key, exc)
-        return ()
-    return tuple(read.get(str(game.table_file), ("", ()))[1])
+        ctx.logger.warning("%s could not be read for what it names: %s", game.key, exc)
+        return (), script_folders.Named()
+    one = read.get(str(game.table_file)) if isinstance(read, dict) else None
+    named = one.get("named") if isinstance(one, dict) else None
+    return (tuple(named) if isinstance(named, list | tuple) else ()), \
+        script_folders.named_of(one)
+
+
+def _note_folders(row: AdoptedRow, script: script_folders.Named,
+                  notes: dict[str, Any]) -> None:
+    """What the script's folders left for the report: two DMD folders where one was meant,
+    DMD names with no folder, and a music path VPX stopped reading in 10.9."""
+    if script.old_music_path:
+        notes["old_music"] = True
+    if notes:
+        row["folders"] = notes
 
 
 def _one(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str, ...],
@@ -514,6 +573,11 @@ def _one(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str, ...],
     # library has a word for.
     stem, rom, table_id = "", "", ""
     named: tuple[str, ...] = ()
+    read_named: tuple[str, ...] = ()
+    script = script_folders.Named()
+    notes: dict[str, Any] = {}
+    if game.table_file and (existing or "tables" not in cleared) and (sources or beside_here):
+        read_named, script = _read_script(ctx, game, saved_here, beside_here)
     if game.table_file and "tables" not in cleared:
         try:
             landed = ctx.games.add_table(
@@ -553,16 +617,17 @@ def _one(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str, ...],
     held = _held(ctx, game_id) if existing else None
     if held and not rom:
         rom = held.rom
-    if existing and not row["table"] and _asked(saved_here, beside_here, game.table_file):
-        named = _named_in(ctx, game, saved_here, beside_here)
+    if existing and not row["table"]:
+        named = read_named
     asked, rom = rom, (beside_here.real_rom(rom) if beside_here else "") or rom
     row["table_id"], row["rom"] = table_id, rom
     if (row["table"] or existing) and sources:
         _bring_keyed(ctx, game_id, game, name, rom, sources, row, saved_here, named, asked,
-                     scores)
+                     scores, script)
     if (row["table"] or existing) and beside_here:
         _bring_beside(ctx, game_id, game, table_id, asked, named, beside_here,
-                      row["refused"])
+                      row["refused"], script, notes)
+    _note_folders(row, script, notes)
 
     played = history_for(history or {}, game)
     if played is not None and (held or not existing):
@@ -597,6 +662,10 @@ def _another_build(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str,
         row["existing"] = True
     rom, table_id = "", ""
     named: tuple[str, ...] = ()
+    script = script_folders.Named()
+    notes: dict[str, Any] = {}
+    if game.table_file and "tables" not in cleared and (sources or beside_here):
+        _, script = _read_script(ctx, game, saved_here, beside_here)
     if game.table_file and "tables" not in cleared:
         try:
             landed = ctx.games.add_table(
@@ -616,10 +685,11 @@ def _another_build(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str,
     asked, rom = rom, (beside_here.real_rom(rom) if beside_here else "") or rom
     if row["table"] and sources:
         _bring_keyed(ctx, game_id, game, name, rom, sources, row, saved_here, named, asked,
-                     scores)
+                     scores, script)
     if row["table"] and beside_here:
         _bring_beside(ctx, game_id, game, table_id, asked, named, beside_here,
-                      row["refused"])
+                      row["refused"], script, notes)
+    _note_folders(row, script, notes)
     return row
 
 
@@ -659,7 +729,7 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
         places: dict[str, str] | None = None,
         weigh: Callable[[SourceGame], int] | None = None,
         report: Callable[[Standing], None] | None = None,
-        halted: Callable[[], bool] | None = None) -> dict:
+        halted: Callable[[], bool] | None = None, source: str = "") -> dict:
     """Convert the chosen systems. Answers with a row per game and the counts.
 
     `move` takes each game file out of where it was; artwork, ROMs and the rest are
@@ -738,9 +808,11 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
         bytes_done += weight
         seen = made_here.get(name.lower())
         if seen:
-            rows.append(_another_build(ctx, library.source_id, game, kinds, name, seen,
-                                       move, cleared, seen in held_ids.values(), sources,
-                                       kept_here, beside_here, wheels_as, scores))
+            other = _another_build(ctx, library.source_id, game, kinds, name, seen,
+                                   move, cleared, seen in held_ids.values(), sources,
+                                   kept_here, beside_here, wheels_as, scores)
+            rows.append(other)
+            items.extend(asks.items_for(ctx, other, None, cabinet_here, source))
             continue
         row = _one(ctx, library.source_id, game, kinds, where, name, sources,
                    history, move, cleared, held_ids.get(id(game), ""),
@@ -752,7 +824,7 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
         if row["game_id"]:
             made_here[name.lower()] = row["game_id"]
         rows.append(row)
-        items.extend(asks.items_for(ctx, row, found, cabinet_here))
+        items.extend(asks.items_for(ctx, row, found, cabinet_here, source))
     made = [row for row in rows if row["game_id"]]
     # After the games, so the makers it looks for include the ones this run made.
     lost = [*kept_here.lost, *beside_here.lost]
