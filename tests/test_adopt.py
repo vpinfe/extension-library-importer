@@ -1331,6 +1331,150 @@ class BesideTheTablesTests(AdoptCase):
         self.assertEqual(launcher_ops.effective_values("l1")[self.GRILL], "0")
 
 
+class ScriptFoldersOnImportTests(BesideTheTablesTests):
+    """The DMD, music and PUP folders a table's script names, picked from the source's own.
+
+    The script's reading is faked as core answers it (`folders` in the shape the table's
+    entry keeps); everything that decides what lands runs for real.
+    """
+
+    test_each_thing_lands_with_the_table_that_asked_for_it = None  # type: ignore[assignment]
+    test_the_backglass_entry_is_the_tables_own_and_the_launchers_is_unchanged = None  # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reads: dict = {}
+        patcher = unittest.mock.patch(
+            "common.games.library_enrichment.read_script_of",
+            side_effect=lambda table: {"rom": "taxi_l1", "game_data": "",
+                                       "script_folders": dict(self.reads)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        install = self.root / "Pinball"
+        self.music, self.pups = install / "Music", install / "PUPVideos"
+        for folder in (self.music, self.pups):
+            folder.mkdir()
+        self.places.update(music=str(self.music), pups=str(self.pups))
+        from vpinfe_ext_library_importer import beside
+        self._ctx.files.set_roots([*self.places.values(), *beside.roots(self.places)])
+        self.home = self.library / "Taxi (Williams 1988)"
+
+    def beside_tables(self, *names: str) -> None:
+        for name in names:
+            (self.tables / name).mkdir()
+            (self.tables / name / "a.png").write_bytes(b"png")
+
+    def groups(self, report: dict) -> list[tuple[str, str]]:
+        return [(one["group"], one["reason"]) for one in report["items"]]
+
+    def test_a_dmd_folder_is_found_by_the_name_the_script_gives_it_with_no_suffix(self) -> None:
+        self.beside_tables("MFDOOMDMD", "Other")
+        self.reads = {"dmd": ["mfdoomdmd"]}
+
+        self.run_import()
+
+        self.assertTrue((self.home / "MFDOOMDMD" / "a.png").is_file())
+        self.assertFalse((self.home / "Other").exists())
+
+    def test_a_wildcard_name_picks_the_one_folder_it_fits(self) -> None:
+        self.beside_tables("Taxi.FlexDMD", "Other.UltraDMD")
+        self.reads = {"dmd": ["*.FlexDMD"]}
+
+        report = self.run_import()
+
+        self.assertTrue((self.home / "Taxi.FlexDMD" / "a.png").is_file())
+        self.assertEqual([group for group, _ in self.groups(report) if group == "dmd_clash"], [])
+
+    def test_a_wildcard_name_that_fits_two_picks_neither_and_the_report_says_so(self) -> None:
+        self.beside_tables("A.FlexDMD", "B.FlexDMD")
+        self.reads = {"dmd": ["*.FlexDMD"]}
+
+        report = self.run_import()
+
+        self.assertFalse((self.home / "A.FlexDMD").exists())
+        self.assertFalse((self.home / "B.FlexDMD").exists())
+        self.assertEqual([group for group, _ in self.groups(report) if group == "dmd_clash"],
+                         ["dmd_clash"])
+
+    def test_a_dmd_name_with_no_folder_is_a_folder_the_source_never_had(self) -> None:
+        self.reads = {"dmd": ["Gone.FlexDMD", "*.Wild"]}
+
+        report = self.run_import()
+
+        missing = [reason for group, reason in self.groups(report) if group == "dmd_missing"]
+        self.assertEqual(len(missing), 1)
+        self.assertIn("Gone.FlexDMD", missing[0])
+        self.assertNotIn("*.Wild", missing[0])
+
+    def test_music_the_script_names_comes_by_folder_and_by_loose_file(self) -> None:
+        (self.music / "Taxi Mix").mkdir()
+        (self.music / "Taxi Mix" / "1.mp3").write_bytes(b"a")
+        (self.music / "Other Mix").mkdir()
+        (self.music / "Other Mix" / "1.mp3").write_bytes(b"a")
+        (self.music / "theme.ogg").write_bytes(b"a")
+        (self.music / "unrelated.ogg").write_bytes(b"a")
+        self.reads = {"music": ["taxi mix"], "music_files": ["THEME.ogg"]}
+
+        report = self.run_import()
+
+        self.assertEqual(report["music"], 2)
+
+    def test_a_pup_pack_the_script_names_comes_and_one_it_does_not_stays(self) -> None:
+        (self.pups / "taxipack").mkdir()
+        (self.pups / "taxipack" / "a.txt").write_bytes(b"a")
+        (self.pups / "elsewhere").mkdir()
+        (self.pups / "elsewhere" / "a.txt").write_bytes(b"a")
+        self.reads = {"pup": ["TaxiPack"]}
+
+        report = self.run_import()
+
+        self.assertEqual(report["pups"], 1)
+
+    def test_music_named_the_old_way_is_asked_about_without_being_refused(self) -> None:
+        self.reads = {"old_music_path": True}
+
+        report = self.run_import()
+
+        self.assertIn("music_old", [group for group, _ in self.groups(report)])
+        self.assertEqual(report["failed"], 0)
+
+    def test_a_script_that_names_no_folder_leaves_the_name_fallbacks_as_they_were(self) -> None:
+        (self.music / "Taxi (Williams 1988)").mkdir()
+        (self.music / "Taxi (Williams 1988)" / "1.mp3").write_bytes(b"a")
+
+        report = self.run_import()
+
+        self.assertEqual(report["music"], 1)
+
+    def test_music_the_source_lacks_is_not_swapped_for_one_named_for_the_game(self) -> None:
+        (self.music / "Taxi (Williams 1988)").mkdir()
+        (self.music / "Taxi (Williams 1988)" / "1.mp3").write_bytes(b"a")
+        self.reads = {"music": ["Gone"]}
+
+        report = self.run_import()
+
+        self.assertEqual(report["music"], 0)
+
+    def test_a_second_build_reports_what_its_script_left_like_the_first(self) -> None:
+        from vpinfe_ext_library_importer import adopt
+        from vpinfe_ext_library_importer.plan import Plan, Source
+        from vpinfe_ext_library_importer.source import SourceGame, SourceLibrary, SourceSystem
+
+        self.reads = {"old_music_path": True}
+        (self.tables / "Taxi 2.vpx").write_bytes(b"another build")
+        games = tuple(
+            SourceGame(key=key, display_name="Taxi (Williams 1988)",
+                       table_file=str(self.tables / f"{key}.vpx"), manufacturer="Williams")
+            for key in ("Taxi", "Taxi 2"))
+        plan = Plan(sources=[Source(key, key, "", path) for key, path in self.places.items()])
+        library = SourceLibrary("pinballx", str(self.root), (SourceSystem(name=VPX, games=games),))
+
+        report = adopt.run(self._ctx, library, [VPX], plan=plan)
+
+        self.assertEqual(sum(1 for one in report["rows"] if one.get("joined")), 1)
+        self.assertEqual([group for group, _ in self.groups(report)].count("music_old"), 2)
+
+
 class LogosOnImportTests(BesideTheTablesTests):
     """The source's `Company Logos` reach the logos folder for the makers imported."""
 
