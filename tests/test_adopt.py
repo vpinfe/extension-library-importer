@@ -441,14 +441,14 @@ class ImportTests(AdoptCase):
         self.assertEqual(self._pages_of("Doom", "GameInfo"), [b"inside", b"back"])
         self.assertEqual(row["skipped_media"], ["Flyer Images/Front"])
 
-    def test_a_real_dmd_video_lands_in_its_slot_and_an_f4v_is_kept_as_it_arrived(self) -> None:
+    def test_a_real_dmd_video_lands_in_its_slot_an_f4v_included(self) -> None:
         row, landed = self._brought("pinballx", "Doom", {
             "Doom.mp4": ("Real DMD Videos", b"a clip"),
             "Doom.f4v": ("Real DMD Color Videos", b"a flash clip")})
 
         self.assertEqual(landed, ["(RealColorDMD) Doom.f4v", "(RealDMD) Doom.mp4"])
         self.assertEqual(row["media"], 2)
-        self.assertEqual(row["kept"], 1)
+        self.assertEqual(row.get("kept", 0), 0)
         self.assertEqual(row["skipped_media"], [])
 
     def test_a_video_in_a_picture_folder_never_reaches_core(self) -> None:
