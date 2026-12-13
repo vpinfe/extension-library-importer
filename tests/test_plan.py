@@ -259,6 +259,15 @@ class NamedByTheEntryTests(unittest.TestCase):
         return _game("Taxi (Premiere 1989)", title="Taxi", manufacturer="Premiere",
                      year="1989", game_type="EM")
 
+    def test_games_matched_to_one_entry_are_counted_as_one_shared_machine(self) -> None:
+        other = _game("Taxi (Premiere 1989) other", title="Taxi", manufacturer="Premiere",
+                      year="1989", game_type="EM")
+
+        self.assertEqual(self._plan(self._taxi()).sharing()[0], 0)
+        count, name = self._plan(self._taxi(), other).sharing()
+
+        self.assertEqual((count, name), (1, "Taxi (Premier 1989)"))
+
     def test_the_details_that_differ_are_counted_per_detail(self) -> None:
         made = self._plan(self._taxi())
 
@@ -342,9 +351,9 @@ class ExpectedTests(unittest.TestCase):
         self.assertEqual(counts["games"], 1)
         self.assertEqual(counts["tables"], 3)
 
-    def test_only_the_first_build_brings_artwork(self) -> None:
-        """The rest are the same table photographed twice, and the run does not place
-        them - so counting them promises files that never arrive."""
+    def test_every_build_brings_its_own_artwork(self) -> None:
+        """A later build's pictures are filed under its own table, so each build counts
+        what it has."""
         art = (SourceMedia(source_kind="Wheel Images", path="/w/Kiss.png"),)
         library = _library(
             _game("Kiss (Bally 1979)", table_file="/src/a.vpx", media=art),
@@ -352,15 +361,25 @@ class ExpectedTests(unittest.TestCase):
 
         counts = plan_for.expected(self._plan(library))
 
-        self.assertEqual(counts["media"], 1)
+        self.assertEqual(counts["media"], 2)
 
-    def test_a_later_build_counts_the_slots_the_first_left_empty(self) -> None:
-        """The run puts a later build's artwork where nothing is, and never replaces, so
-        the plan counts the kinds the game has no file for yet."""
+    def test_a_later_build_counts_all_of_its_own_artwork(self) -> None:
         library = _library(
             _game("Kiss (Bally 1979)", table_file="/src/a.vpx", media=(
                 SourceMedia(source_kind="Wheel Images", path="/w/a.png"),)),
             _game("Kiss (Bally 1979)", table_file="/src/b.vpx", media=(
+                SourceMedia(source_kind="Wheel Images", path="/w/b.png"),
+                SourceMedia(source_kind="Table Images", path="/t/b.png"))))
+
+        counts = plan_for.expected(self._plan(library))
+
+        self.assertEqual(counts["media"], 3)
+
+    def test_a_later_build_with_no_table_of_its_own_fills_only_the_empty_slots(self) -> None:
+        library = _library(
+            _game("Kiss (Bally 1979)", table_file="/src/a.vpx", media=(
+                SourceMedia(source_kind="Wheel Images", path="/w/a.png"),)),
+            _game("Kiss (Bally 1979)", table_file="", media=(
                 SourceMedia(source_kind="Wheel Images", path="/w/b.png"),
                 SourceMedia(source_kind="Table Images", path="/t/b.png"))))
 

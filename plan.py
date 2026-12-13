@@ -270,6 +270,20 @@ class Plan:
                 changed.append((one.was or one.folder, one.called))
         return len(changed), changed[:shown]
 
+    def sharing(self) -> tuple[int, str]:
+        """How many catalog entries more than one game of the source was matched to, and
+        the first of them as the entry names its folder: the machines the source holds
+        several tables of. Builds in one folder of the source are one game, so one."""
+        by_entry: dict[str, list[Match]] = {}
+        folders: set[str] = set()
+        for one in self.making:
+            source_folder = (one.was or one.folder).lower()
+            if one.vps_id and source_folder not in folders:
+                folders.add(source_folder)
+                by_entry.setdefault(one.vps_id, []).append(one)
+        shared = [group for group in by_entry.values() if len(group) > 1]
+        return len(shared), (shared[0][0].called or shared[0][0].folder) if shared else ""
+
     def differing(self) -> dict[str, int]:
         """How many matched games the entry and the source disagree on, by detail. A game
         that shares its folder with an earlier one is not counted twice."""
@@ -296,7 +310,7 @@ def expected(plan: Plan) -> dict:
     Counted the way the run counts, not the way the source reads, because those differ
     in two places and a report that ignores either reads as a shortfall for working
     correctly. Several builds of one machine become one game, and the first of them brings
-    its artwork; a later one brings only the kinds the game is still missing.
+    its artwork as the game's; a later one brings its own as its table's.
 
     A source that is not set contributes nothing and says zero rather than being left
     out: "no artwork" is a number somebody chose, and an absent row reads as an oversight.
@@ -317,14 +331,17 @@ def expected(plan: Plan) -> dict:
             tables += one.tables
             # They ride with the table, so they arrive only where it does.
             companions += one.companions
-        # Artwork rides with the game: the first build brings what it has, and a later
-        # one only the slots still empty, which is what the run puts with no replace.
+        # The first build brings its artwork as the game's. A later build brings its own,
+        # filed under its table, where its table comes with it; with no table of its own it
+        # fills only the game's slots still empty, which is what the run puts with no replace.
         if has.get("media"):
             if first:
                 media += (sum(1 for kind in one.kinds if kind not in held.media)
                           if held else one.media)
                 filled[one.folder.lower()] = set(one.kinds) | (
                     set(held.media) if held else set())
+            elif has.get("tables") and brings_table:
+                media += one.media
             else:
                 taken = filled[one.folder.lower()]
                 still = [kind for kind in one.kinds if kind not in taken]

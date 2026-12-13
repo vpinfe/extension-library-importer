@@ -254,6 +254,14 @@
   "wizard.names.names.label": "Ƒöŀđèř Ñàɱèš",
   "wizard.names.vps": "ṼÞŠ Ñàɱèš",
   "wizard.names.vps.help": "Èàçĥ ĝàɱè'š ƒöŀđèř îš ñàɱèđ ƒöř îţš ṼÞŠ èñţřý",
+  "wizard.names.vps.shared": {
+    "one": "{name} ĥàš šèṽèřàŀ ţàƀŀèš ĥèřè, šö ţĥèý ĵöîñ öñè ĝàɱè àñđ ķèèþ ţĥèîř öŵñ ɱèđîà",
+    "other": "{name} àñđ {more:n} ɱöřè ĥàṽè šèṽèřàŀ ţàƀŀèš, èàçĥ ĵöîñèđ îñţö öñè ĝàɱè"
+  },
+  "wizard.names.source.shared": {
+    "one": "{name} šĥàřèš à ṼÞŠ èñţřý, šö îţš ĝàɱèš šţàý àþàřţ àš Ñöţ Đûþŀîçàţèš",
+    "other": "{name} àñđ {more:n} ɱöřè šĥàřè à ṼÞŠ èñţřý, šö ţĥèîř ĝàɱèš šţàý àþàřţ"
+  },
   "wizard.names.source": "{source} Ñàɱèš",
   "wizard.names.source_plain": "Ñàɱèš àš Ţĥèý Àřè",
   "wizard.names.source.help": "Èàçĥ ƒöŀđèř ķèèþš ţĥè ñàɱè îţ ĥàš ñöŵ",
