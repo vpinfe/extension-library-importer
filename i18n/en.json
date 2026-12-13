@@ -254,6 +254,14 @@
   "wizard.names.names.label": "Folder Names",
   "wizard.names.vps": "VPS Names",
   "wizard.names.vps.help": "Each game's folder is named for its VPS entry",
+  "wizard.names.vps.shared": {
+    "one": "{name} has several tables here, so they join one game and keep their own media",
+    "other": "{name} and {more:n} more have several tables, each joined into one game"
+  },
+  "wizard.names.source.shared": {
+    "one": "{name} shares a VPS entry, so its games stay apart as Not Duplicates",
+    "other": "{name} and {more:n} more share a VPS entry, so their games stay apart"
+  },
   "wizard.names.source": "{source} Names",
   "wizard.names.source_plain": "Names as They Are",
   "wizard.names.source.help": "Each folder keeps the name it has now",

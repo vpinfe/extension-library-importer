@@ -947,7 +947,7 @@ def build(ctx: Any) -> None:
         """Whether a game made here was matched and the entry would have it called, or
         described, otherwise than the source does."""
         return any(one.vps_id for one in made.making) and bool(
-            made.renamed()[0] or any(made.differing().values()))
+            made.renamed()[0] or any(made.differing().values()) or made.sharing()[0])
 
     def _names_step(reader: ModuleType, library: SourceLibrary, made: Plan,
                     values: dict) -> dict:
@@ -958,6 +958,11 @@ def build(ctx: Any) -> None:
         count, examples = made.renamed()
         differing = made.differing()
         first = [name for name in plan_for.DETAIL_FIELDS if differing[name]]
+        shared, shared_name = made.sharing()
+
+        def with_shared(help_text: str, line: str) -> str:
+            return f"{help_text}. {line}" if shared else help_text
+        more = shared - 1
         counted = ", ".join(ctx.t("wizard.names.count", name=ctx.t(f"wizard.names.field.{name}"),
                                   count=differing[name]) for name in first)
         return {
@@ -969,11 +974,16 @@ def build(ctx: Any) -> None:
                  "label": ctx.t("wizard.names.names.label"),
                  "value": str(said.get("names") or plan_for.DEFAULT_NAMES),
                  "choices": [
-                     ["vps", ctx.t("wizard.names.vps"), ctx.t("wizard.names.vps.help"),
+                     ["vps", ctx.t("wizard.names.vps"),
+                      with_shared(ctx.t("wizard.names.vps.help"),
+                                  ctx.t("wizard.names.vps.shared", name=shared_name, count=shared,
+                                        more=more)),
                       "cloud_done"],
                      ["source", (ctx.t("wizard.names.source_plain") if plain
                                  else ctx.t("wizard.names.source", source=source)),
-                      ctx.t("wizard.names.source.help"), "folder"]],
+                      with_shared(ctx.t("wizard.names.source.help"),
+                                  ctx.t("wizard.names.source.shared", name=shared_name,
+                                        count=shared, more=more)), "folder"]],
                  "help": ctx.t("wizard.names.examples", count=count,
                                examples="; ".join(ctx.t("wizard.names.example", was=was, now=now)
                                                   for was, now in examples))

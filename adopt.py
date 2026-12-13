@@ -635,6 +635,30 @@ def _one(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str, ...],
     return row
 
 
+def _keep_apart(ctx: Any, entry_of: dict[str, str]) -> int:
+    """Mark Not Duplicates the games this run made that share a catalog entry, where the
+    person chose to keep each folder as it is: they asked for separate games, so the
+    Duplicates view must not offer to merge them. Returns how many were marked. A host
+    that does not offer the mark leaves them unmarked."""
+    by_entry: dict[str, list[str]] = {}
+    for game_id, entry in entry_of.items():
+        by_entry.setdefault(entry, []).append(game_id)
+    marked = 0
+    for ids in by_entry.values():
+        if len(ids) < 2:
+            continue
+        for game_id in ids:
+            try:
+                ctx.games.mark_not_duplicates(game_id, True)
+            except AttributeError:
+                return marked
+            except Exception as exc:  # noqa: BLE001 - one game's mark failing must not stop the rest
+                ctx.logger.warning("%s was not marked Not Duplicates: %s", game_id, exc)
+                continue
+            marked += 1
+    return marked
+
+
 def _another_build(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str, ...],
                    name: str, game_id: str, move: bool = False,
                    cleared: frozenset[str] = frozenset(),
@@ -645,13 +669,13 @@ def _another_build(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str,
                    wheels_as: str = mapping.WHEELS, scores: bool = True) -> AdoptedRow:
     """A second build of a machine the run has already made a game for.
 
-    Its file joins that game rather than starting another one. Its artwork fills the
-    slots the first build left empty and replaces nothing: what is already there was
-    placed for the same machine, and a second build's playfield would replace it with a
-    picture of the same table. In a game the library already held, a file of the same
-    name is already there and stays. What it needs keyed on its own ROM comes too: a build
-    that names another ROM than the first needs that one, and one that names the same ROM
-    finds it already there.
+    Its file joins that game rather than starting another one. Its artwork is that table's
+    own, filed under the table's file name, so the first build's art stays the game's and
+    each build keeps the picture of its own table. Nothing is replaced: a slot already
+    filled stays, and in a game the library already held, a file of the same name is
+    already there and stays. What it needs keyed on its own ROM comes too: a build that
+    names another ROM than the first needs that one, and one that names the same ROM finds
+    it already there.
     """
     row: AdoptedRow = {"key": game.key, "name": name, "game_id": game_id,
                        "table": False, "media": 0, "companions": 0, "roms": 0,
@@ -681,7 +705,10 @@ def _another_build(ctx: Any, source_id: str, game: SourceGame, kinds: tuple[str,
                 ctx.logger.warning("%s: the game file was not imported: %s", name, exc)
                 row["error"] = {"text": ctx.t("error.game_file"), "detail": ctx.why(exc)}
     if "media" not in cleared:
-        _place_media(ctx, game_id, source_id, game, kinds, "", False, row, wheels_as)
+        has_table = row["table"] or (existing and not row["error"] and "tables" not in cleared)
+        own = (Path(game.table_file).expanduser().resolve().stem
+               if game.table_file and has_table else "")
+        _place_media(ctx, game_id, source_id, game, kinds, own, False, row, wheels_as)
     asked, rom = rom, (beside_here.real_rom(rom) if beside_here else "") or rom
     if row["table"] and sources:
         _bring_keyed(ctx, game_id, game, name, rom, sources, row, saved_here, named, asked,
@@ -775,6 +802,9 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
     # one game with three tables here, not three games. Without this the first wins the
     # folder and the rest fail on a name that is already taken.
     made_here: dict[str, str] = {}
+    # The catalog entry each game made here was matched to, so folders kept as they are
+    # that share one can be marked Not Duplicates once all of them exist.
+    entry_of: dict[str, str] = {}
     # The games this run fills in rather than makes, by the game itself.
     held_ids: dict[int, str] = {}
     to_do: list[tuple[str, SourceGame]] = []
@@ -823,9 +853,13 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
                    scores)
         if row["game_id"]:
             made_here[name.lower()] = row["game_id"]
+            if found and found.vps_id and row.get("matched") and not row.get("existing"):
+                entry_of[row["game_id"]] = found.vps_id
         rows.append(row)
         items.extend(asks.items_for(ctx, row, found, cabinet_here, source))
     made = [row for row in rows if row["game_id"]]
+    kept_apart = (_keep_apart(ctx, entry_of)
+                  if plan and plan.names == "source" else 0)
     # After the games, so the makers it looks for include the ones this run made.
     lost = [*kept_here.lost, *beside_here.lost]
     brought = (logos.bring(ctx, sources.get("media", ""), lost)
@@ -851,6 +885,7 @@ def run(ctx: Any, library: SourceLibrary, systems: list[str], location: str = ""
         "logos": brought["placed"],
         **after,
         "matched": sum(1 for row in made if row.get("matched")),
+        "kept_apart": kept_apart,
         "failed": len(rows) - len(made),
         "stopped": stopped,
         "left": len(to_do) - len(rows),

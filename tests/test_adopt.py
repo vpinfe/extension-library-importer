@@ -144,8 +144,9 @@ class ImportTests(AdoptCase):
             self.assertTrue(any(one.startswith(part) for one in landed),
                             (part, landed))
 
-    def test_a_second_build_fills_the_slots_the_first_left_empty_and_replaces_none(
-            self) -> None:
+    def test_a_second_build_keeps_the_art_of_its_own_table_and_replaces_none(self) -> None:
+        """Protects: (a) a person's files. The first build's art stays the game's, and the
+        second build's pictures are filed under the second table, not dropped."""
         import dataclasses
 
         from vpinfe_ext_library_importer import adopt, pinballx
@@ -156,9 +157,10 @@ class ImportTests(AdoptCase):
         self._ctx.files.set_roots([str(FIXTURE), str(other)])
         (other / "playfield.png").write_bytes(b"the second build's playfield")
         (other / "topper.png").write_bytes(b"the second build's topper")
+        (other / "Taxi Two.vpx").write_bytes(b"the second table")
         read = pinballx.read(FIXTURE)
         taxi = next(game for game in read.games if game.key == "Taxi")
-        again = dataclasses.replace(taxi, media=(
+        again = dataclasses.replace(taxi, table_file=str(other / "Taxi Two.vpx"), media=(
             SourceMedia(source_kind="Table Images", path=str(other / "playfield.png")),
             SourceMedia(source_kind="Topper Images", path=str(other / "topper.png"))))
         systems = tuple(
@@ -168,11 +170,14 @@ class ImportTests(AdoptCase):
 
         report = adopt.run(self._ctx, dataclasses.replace(read, systems=systems), [VPX])
 
-        landed = {one.name: one.read_bytes()
-                  for one in (self.library / "Taxi (Williams 1988)" / "medias").iterdir()}
+        medias = self.library / "Taxi (Williams 1988)" / "medias"
+        landed = {one.name: one.read_bytes() for one in medias.iterdir()}
         self.assertEqual(sum(1 for one in report["rows"] if one.get("joined")), 1)
-        self.assertIn(b"the second build's topper", landed.values())
-        self.assertNotIn(b"the second build's playfield", landed.values())
+        own = {name: held for name, held in landed.items() if "Taxi Two" in name}
+        self.assertEqual(sorted(own.values()),
+                         [b"the second build's playfield", b"the second build's topper"], landed)
+        self.assertNotIn(b"the second build's playfield",
+                         [held for name, held in landed.items() if name not in own])
 
     def _planned(self, cleared: str, fill: bool = False, other_taxi: bool = False):
         """The fixture library with a game file and a backglass behind every game.
@@ -1240,6 +1245,31 @@ class KeyedSetTests(unittest.TestCase):
 
         self.assertEqual((row["roms"], row["error"], row["refused"]),
                          (0, "", ["taxi_l4.zip"]))
+
+
+class KeepApartTests(unittest.TestCase):
+    """Protects: (a) a person's library. Games that came in as separate folders because
+    the person chose to keep their names are marked Not Duplicates, and no others are."""
+
+    def setUp(self) -> None:
+        self.ctx = unittest.mock.MagicMock()
+
+    def test_games_sharing_an_entry_are_all_marked_and_a_lone_one_is_not(self) -> None:
+        from vpinfe_ext_library_importer import adopt
+
+        marked = adopt._keep_apart(self.ctx, {"g1": "vps-a", "g2": "vps-a", "g3": "vps-b"})
+
+        self.assertEqual(marked, 2)
+        self.assertEqual(sorted(call.args[0] for call in
+                                self.ctx.games.mark_not_duplicates.call_args_list),
+                         ["g1", "g2"])
+
+    def test_a_host_without_the_mark_leaves_the_games_unmarked(self) -> None:
+        from vpinfe_ext_library_importer import adopt
+
+        self.ctx.games.mark_not_duplicates.side_effect = AttributeError
+
+        self.assertEqual(adopt._keep_apart(self.ctx, {"g1": "vps-a", "g2": "vps-a"}), 0)
 
 
 class BesideTheTablesTests(AdoptCase):
