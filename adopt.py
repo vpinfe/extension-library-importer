@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
-from . import beside, cabinet, finding, logos, mapping, saved, script_folders
+from . import beside, cabinet, finding, logos, mapping, pinballx, popper, saved, script_folders
 from . import report as asks
 from .plan import Held, Missing, history_for, missing_history, score_folders
 from .source import Note, SourceGame, SourceLibrary
@@ -372,6 +372,13 @@ def _put(ctx: Any, game_id: str, kind: str, path: Path, rom: str,
         return 0
 
 
+def _frontend(source_id: str) -> str:
+    """The name of the frontend a library was read from, which the Source column shows
+    for its files; a folder of files is no program, so it is left to read as the person's."""
+    return {reader.SOURCE_ID: reader.SOURCE_NAME for reader in (pinballx, popper)}.get(
+        source_id, "")
+
+
 def _place_media(ctx: Any, game_id: str, source_id: str, game: SourceGame,
                  kinds: tuple[str, ...], stem: str, replace: bool, row: AdoptedRow,
                  wheels_as: str = mapping.WHEELS) -> None:
@@ -384,12 +391,13 @@ def _place_media(ctx: Any, game_id: str, source_id: str, game: SourceGame,
     refused: set[str] = set()
     placed: dict[str, int] = {}
     stopped: set[str] = set()
+    origin = _frontend(source_id)
     for kind, path in mapping.media_for(source_id, game, kinds, wheels_as):
         if kind in stopped:
             continue
         try:
             ctx.games.put_media(game_id, kind, path, stem, replace=replace,
-                                page=placed.get(kind, 0) + 1)
+                                page=placed.get(kind, 0) + 1, origin=origin)
             placed[kind] = placed.get(kind, 0) + 1
             row["media"] += 1
             row["wheel"] = row.get("wheel", False) or kind in mapping.WHEELS_AS
@@ -398,7 +406,7 @@ def _place_media(ctx: Any, game_id: str, source_id: str, game: SourceGame,
             row["wheel"] = row.get("wheel", False) or kind in mapping.WHEELS_AS
         except ValueError as exc:
             if _kept_as_arrived(ctx, game_id, kind, path, stem, replace, row,
-                                placed.get(kind, 0) + 1):
+                                placed.get(kind, 0) + 1, origin):
                 placed[kind] = placed.get(kind, 0) + 1
             else:
                 ctx.logger.warning("%s: %s was not imported: %s", row["name"], kind, exc)
@@ -406,21 +414,21 @@ def _place_media(ctx: Any, game_id: str, source_id: str, game: SourceGame,
         except Exception as exc:
             ctx.logger.warning("%s: %s was not imported: %s", row["name"], kind, exc)
             refused.add(mapping.folder_of(game, path))
-    _keep_beside(ctx, game_id, game, stem, replace, row, refused)
+    _keep_beside(ctx, game_id, game, stem, replace, row, refused, origin)
     row["skipped_media"] = sorted(
         {*mapping.unmapped_kinds(source_id, game, kinds, wheels_as), *refused} - {""})
     row["refused"].extend(sorted(refused - {""} - set(row["refused"])))
 
 
 def _kept_as_arrived(ctx: Any, game_id: str, kind: str, path: str, stem: str, replace: bool,
-                     row: AdoptedRow, page: int = 1) -> bool:
+                     row: AdoptedRow, page: int = 1, origin: str = "") -> bool:
     """A file its kind cannot play, such as an `.avi` for a video, put beside the table
     under the name the kind would give it, where the converter can read it. It fills no
     slot, but it is a file the report counted on, so it is counted. False where the file is
     not one the converter reads; a name already taken counts as kept, and is left alone."""
     try:
         ctx.games.put_media(game_id, kind, path, stem, replace=replace, page=page,
-                            unsupported=True)
+                            unsupported=True, origin=origin)
     except FileExistsError:
         return True
     except Exception:
@@ -431,7 +439,7 @@ def _kept_as_arrived(ctx: Any, game_id: str, kind: str, path: str, stem: str, re
 
 
 def _keep_beside(ctx: Any, game_id: str, game: SourceGame, stem: str, replace: bool,
-                 row: AdoptedRow, refused: set[str]) -> None:
+                 row: AdoptedRow, refused: set[str], origin: str = "") -> None:
     """The files of folders with no kind of ours that were kept, each under its folder's
     name. A later file of one folder and type is the next page; a name already taken stops
     that folder for the game unless the table is being replaced. A folder whose name is
@@ -449,7 +457,7 @@ def _keep_beside(ctx: Any, game_id: str, game: SourceGame, stem: str, replace: b
         for attempt in tries:
             try:
                 ctx.games.put_other_media(game_id, attempt, path, stem, replace=replace,
-                                          page=pages.get(key, 0) + 1)
+                                          page=pages.get(key, 0) + 1, origin=origin)
             except FileExistsError:
                 stopped.add(key)
                 failure = None
