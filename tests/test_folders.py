@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -1154,7 +1155,7 @@ class SurveyedOnceTests(FolderCase):
 class UnreadableTests(FolderCase):
     @needs_posix_permissions
     def test_a_folder_that_cannot_be_opened_says_so_rather_than_that_it_is_empty(self) -> None:
-        if os.geteuid() == 0:
+        if sys.platform != "win32" and os.geteuid() == 0:
             self.skipTest("root opens any folder")
         shut = self.root / "Shut"
         shut.mkdir()

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
@@ -178,10 +179,11 @@ class StatsTests(PopperCase):
         self.assertEqual(found[0].play_count, 7)
         self.assertEqual(found[0].play_time_seconds, 386)
 
-    @unittest.skipUnless(hasattr(time, "tzset"), "no tzset on this platform")
     def test_the_date_is_read_as_the_time_somebody_was_standing_there(self) -> None:
         """No zone is written beside it, so it is local - reading it as UTC moves every
         date by however far the machine is from Greenwich."""
+        if sys.platform == "win32":
+            self.skipTest("Windows has no tzset")
         path = self._stats((1, "2021-02-26 22:26:43.645", 7, 386))
         with mock.patch.dict(os.environ, {"TZ": "America/New_York"}):
             time.tzset()
