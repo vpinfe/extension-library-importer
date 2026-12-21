@@ -28,9 +28,7 @@ from pathlib import Path, PureWindowsPath
 
 from common.extensions.contract import words
 
-from . import drivemap
-from .listing import files_across, folders_in
-from .mapping import FLYER_PAGES
+from . import drivemap, layouts
 from .source import Note, SourceGame, SourceLibrary, SourceMedia, SourceSystem, failed
 
 logger = logging.getLogger(__name__)
@@ -43,35 +41,10 @@ CONFIG_RELATIVE = ("Config", "PinballX.ini")
 DATABASES_DIR = "Databases"
 MEDIA_DIR = "Media"
 
-# A media folder is one kind. PinballX files a still and a moving version of the same
-# subject in two folders and chooses between them by the file's extension - which is a
-# decision for something writing, not for something reading: each folder here is
-# unambiguous on its own, and both have to be walked or half the artwork is missed.
-MEDIA_FOLDERS = (
-    "Table Images", "Table Videos",
-    "Backglass Images", "Backglass Videos",
-    "DMD Images", "DMD Videos",
-    "Topper Images", "Topper Videos",
-    "FullDMD Videos",
-    "Real DMD Images", "Real DMD Color Images",
-    "Real DMD Videos", "Real DMD Color Videos",
-    "Wheel Images", "Logos",
-    "Table Audio", "Launch Audio",
-)
-
-# PinballY's kinds that are not filed per system: `Media/Instruction Cards/<name>.ext`, and
-# a flyer's pages in a folder each, `Media/Flyer Images/<page>/<name>.ext`.
-SHARED_MEDIA_FOLDERS = (
-    "Instruction Cards",
-    *(f"Flyer Images/{page}" for page in FLYER_PAGES),
-)
-
 def unlisted_media_folders(media_root: Path | str) -> list[str]:
     """The folders under a media root that no kind of ours is read from: whatever else a
     person filed art in, for the importer to ask about rather than leave behind."""
-    named = {one.lower() for one in (*MEDIA_FOLDERS, "Instruction Cards", "Flyer Images")}
-    return [name for name in folders_in(Path(media_root))
-            if name.lower() not in named and not _housekeeping(name)]
+    return layouts.door().unlisted(media_root)
 
 
 # The `<game>` children, verbatim from the parser both frontends share. Read as text and
@@ -382,23 +355,6 @@ def _composed(name: str) -> str:
     return unicodedata.normalize("NFC", name)
 
 
-_NOT_IN_A_FILE_NAME = str.maketrans("", "", '<>:"/\\|?*')
-
-
-def _filed_as(name: str) -> tuple[str, str]:
-    """The names a game's media might be filed under: as written, and with the characters
-    a Windows file name cannot hold dropped. Either may be "" when it says nothing."""
-    written = _composed(name).lower()
-    dropped = " ".join(written.translate(_NOT_IN_A_FILE_NAME).split())
-    return written.strip(), "" if dropped == written.strip() else dropped
-
-
-# What the frontend leaves behind when it replaces a media file. A real library held
-# 1288 files in a folder serving 654 games, and 675 of them were these - importing them
-# would double every game's artwork with its own superseded copies.
-BACKUP_SUFFIX = re.compile(r"\.old\[\d+\]$", re.IGNORECASE)
-
-
 def _stray_bytes_as_windows_1252(exc: UnicodeError) -> tuple[str, int]:
     if not isinstance(exc, UnicodeDecodeError):
         raise exc
@@ -473,66 +429,26 @@ def read_database(path: Path | str, tables_dir: str = "",
 def read_shared_media(root: Path | str) -> dict[str, list[tuple[str, str]]]:
     """The files in the folders every system shares, as (name, path) by folder. Listed
     once for a source, not once for each of its systems."""
-    return dict(zip(SHARED_MEDIA_FOLDERS,
-                    files_across(Path(root), SHARED_MEDIA_FOLDERS), strict=True))
+    return layouts.door().shared(root)
 
 
 def read_media(media_root: Path | str, games: list[SourceGame],
                shared: dict[str, list[tuple[str, str]]] | None = None) -> list[SourceGame]:
     """Attach each game's artwork, found the way the source finds it.
 
-    The shared folders are read from `shared` where a caller has listed them, else from
-    under `media_root` itself, which is the layout of a folder of artwork.
-
-    A file belongs to a game when its filename starts with one of the game's names,
-    compared without regard to case - a prefix, not an exact match, so `<name>.png` and
-    `<name> (alt).png` both count.
-
-    **Two names, because the two frontends disagree about which one they use.** PinballX
-    names media after the `name` attribute, which is the table file. PinballY names it
-    after the display name. Picking either one alone loses almost everything from the
-    other frontend. Both are offered and the longest match wins.
-
-    Where two names are prefixes of one another the longer one wins, and it has to be
-    decided across the whole database rather than per game: `Taxi 2.png` starts with
-    `Taxi`, so a library holding both would otherwise hand Taxi its neighbour's artwork
-    while Taxi 2 kept it too. Preferring an exact name instead looks like the same fix
-    and is not - it drops `<name> (alt).png`, which the source means.
+    Core says which folder holds which kind and which game a file is filed under. Both of a
+    game's names are offered, because PinballX names media after the table file and
+    PinballY after the display name. The shared folders come from `shared` where a caller
+    has listed them, else from under `media_root`, which is the layout of a folder of
+    artwork.
     """
-    media_root = Path(media_root)
-    # Every name a game might be filed under, longest first, each pointing back at the
-    # game it belongs to. Built once for the whole database because the longest-wins
-    # rule cannot be decided a game at a time.
-    folded: dict[str, str] = {}
+    names: dict[str, tuple[str, ...]] = {}
     for game in games:
-        for name in (game.key, game.display_name):
-            for form in _filed_as(name)[:1]:
-                if form:
-                    folded.setdefault(form, game.key)
-    for game in games:
-        for name in (game.key, game.display_name):
-            if form := _filed_as(name)[1]:
-                folded.setdefault(form, game.key)
-    order = sorted(folded, key=len, reverse=True)
-
-    found: dict[str, list[SourceMedia]] = {game.key: [] for game in games}
-    folders = (*MEDIA_FOLDERS, *unlisted_media_folders(media_root))
-    listed = [(folder, files, False) for folder, files in
-              zip(folders, files_across(media_root, folders), strict=True)]
-    listed += [(folder, files, True) for folder, files in
-               (read_shared_media(media_root) if shared is None else shared).items()]
-    for folder, files, in_shared in listed:
-        for filename, path in files:
-            stem = Path(filename).stem
-            if BACKUP_SUFFIX.search(stem):
-                continue
-            stem = _composed(stem).lower()
-            owner = next((folded[name] for name in order if stem.startswith(name)), None)
-            if owner is not None:
-                found[owner].append(SourceMedia(source_kind=folder, path=path,
-                                                shared=in_shared))
-
-    return [SourceGame(**{**vars(game), "media": tuple(found.get(game.key, ()))})
+        names[game.key] = (*names.get(game.key, ()), game.key, game.display_name)
+    found = layouts.door().read("pinballx", media_root, names, shared)
+    return [SourceGame(**{**vars(game), "media": tuple(
+        SourceMedia(source_kind=folder, path=path, shared=in_shared)
+        for folder, path, in_shared in found.get(game.key, ()))})
             for game in games]
 
 

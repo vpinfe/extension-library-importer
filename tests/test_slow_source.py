@@ -14,29 +14,6 @@ from common.runtime import jobs
 from extensions.library_importer.tests.test_adopt import FIXTURE, VPX, AdoptCase
 
 
-class ListingTests(AdoptCase):
-    def test_folders_are_listed_in_the_order_asked(self) -> None:
-        from vpinfe_ext_library_importer import listing
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, files in (("a", ["1.png"]), ("b", ["2.png", "3.png"]), ("c", [])):
-                (root / name).mkdir()
-                for one in files:
-                    (root / name / one).write_bytes(b"x")
-            (root / "b" / "sub").mkdir()
-
-            found = listing.files_across(root, ["b", "missing", "a", "c"])
-
-        self.assertEqual([sorted(name for name, _path in one) for one in found],
-                         [["2.png", "3.png"], [], ["1.png"], []])
-
-    def test_nothing_asked_lists_nothing(self) -> None:
-        from vpinfe_ext_library_importer import listing
-
-        self.assertEqual(listing.files_across(Path("."), []), [])
-
-
 class HeldTests(AdoptCase):
     def setUp(self) -> None:
         super().setUp()

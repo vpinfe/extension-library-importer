@@ -20,33 +20,11 @@ from .source import SourceGame, SourceLibrary, SourceMedia
 
 REPLACEMENT = "�"
 
-# PinballY files a flyer's pages in a folder each, and this is the order it shows them in.
-FLYER_PAGES = ("Front", "Inside1", "Inside2", "Inside3", "Inside4", "Inside5", "Inside6", "Back")
-
-# A PinballX media folder is one of our kinds. The pairs are unambiguous in this
-# direction: the source files a still and a moving version of one subject in two folders,
-# and we hold those as two kinds, so each folder has exactly one answer.
-PINBALLX_KINDS = {
-    "Table Images": "playfield",
-    "Table Videos": "playfield_video",
-    "Backglass Images": "backglass",
-    "Backglass Videos": "backglass_video",
-    "DMD Images": "scoreview",
-    "DMD Videos": "scoreview_video",
-    "Topper Images": "topper",
-    "Topper Videos": "topper_video",
-    "Real DMD Images": "real_dmd",
-    "Real DMD Color Images": "real_dmd_color",
-    "Real DMD Videos": "real_dmd_video",
-    "Real DMD Color Videos": "real_dmd_color_video",
-    "FullDMD Videos": "full_dmd_video",
-    "Instruction Cards": "instruction_card",
-    **{f"Flyer Images/{page}": "flyer" for page in FLYER_PAGES},
-    "Wheel Images": "wheel",
-    "Table Audio": "audio",
-    "Launch Audio": "audio_launch",
-    "Logos": "logo",
-}
+# What core says about the other frontends' folders, filled by `layouts.use` when the
+# importer loads, so a lookup before then finds nothing.
+FLYER_PAGES: list[str] = []
+PINBALLX_KINDS: dict[str, str] = {}
+POPPER_KINDS: dict[str, str] = {}
 
 # EmulationStation names the file on the game rather than filing it in a folder, so the
 # element is the kind. Three of them have an answer here; a thumbnail is a smaller copy of
@@ -58,22 +36,6 @@ EMULATIONSTATION_KINDS = {
     "marquee": "wheel",
 }
 
-# Popper files a folder per kind under the emulator's media directory, and unlike
-# PinballX it does not split a still from a moving one - a PlayField folder holds both,
-# and which we store it as follows the file's own extension.
-POPPER_KINDS = {
-    "PlayField": "playfield",
-    "BackGlass": "backglass",
-    "DMD": "scoreview",
-    "Wheel": "wheel",
-    "Topper": "topper",
-    "Loading": "loading",
-    "Menu": "full_dmd",
-    "GameInfo": "flyer",
-    "GameHelp": "instruction_card",
-    "Audio": "audio",
-    "AudioLaunch": "audio_launch",
-}
 
 # Where a source keeps stills and video together, the extension decides which of ours it
 # is. Only the kinds that have both.

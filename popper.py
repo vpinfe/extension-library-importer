@@ -15,7 +15,6 @@ reader using one of the three for all of them finds either no artwork or no tabl
 from __future__ import annotations
 
 import logging
-import os
 import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
@@ -25,9 +24,8 @@ from typing import Any
 
 from common.extensions.contract import words
 
-from . import drivemap
+from . import drivemap, layouts
 from .gamestats import Played, stars
-from .listing import files_across
 from .source import Note, SourceGame, SourceLibrary, SourceMedia, SourceSystem, failed
 
 logger = logging.getLogger(__name__)
@@ -38,14 +36,6 @@ SOURCE_NAME = "PinUP Popper"
 
 DATABASE = "PUPDatabase.db"
 MEDIA_DIR = "POPMedia"
-
-# One folder per kind under the emulator's media directory. Taken from a real install;
-# `pthumbs` and `vsthumbs` sit beside them holding generated thumbnails and are not one.
-MEDIA_FOLDERS = (
-    "PlayField", "BackGlass", "DMD", "Wheel", "Topper", "Loading", "Menu",
-    "GameInfo", "GameHelp", "GameSelect", "Audio", "AudioLaunch", "Other1", "Other2",
-)
-NOT_MEDIA = ("pthumbs", "vsthumbs")
 
 CARRIED = ("TAGS", "Category", "Notes", "DateAdded", "GAMEVER", "ALTEXE", "DOFStuff",
            "WebLinkURL", "WEBGameID", "ROMALT", "DesignedBy")
@@ -224,56 +214,17 @@ def _when(value: Any) -> int | None:
     return None
 
 
-def _media_folders(media_root: Path) -> list[tuple[str, str]]:
-    """(kind, folder name on disk) for each folder under the emulator's media directory.
-
-    A name is matched to Popper's own ignoring case: a share can hold `playfield` where
-    Popper wrote `PlayField`.
-    """
-    known = {name.lower(): name for name in MEDIA_FOLDERS}
-    skip = {name.lower() for name in NOT_MEDIA}
-    try:
-        with os.scandir(media_root) as entries:
-            on_disk = sorted(entry.name for entry in entries
-                             if entry.is_dir() and not entry.name.startswith("."))
-    except OSError:
-        return []
-    return [(known.get(name.lower(), name), name) for name in on_disk
-            if name.lower() not in skip]
-
-
 def read_media(media_root: Path | str, games: list[SourceGame]) -> list[SourceGame]:
-    """Attach each game's artwork.
-
-    The longest key that prefixes a filename wins, decided across the whole database -
-    the same rule the other sources need, because Popper keys on a name too and two
-    games' names can be prefixes of one another.
-    """
-    media_root = Path(media_root)
-    folded = {game.key.lower(): game.key for game in games if game.key}
-    found: dict[str, list[SourceMedia]] = {game.key: [] for game in games}
-
-    folders = _media_folders(media_root)
-    for (kind, _name), files in zip(
-            folders, files_across(media_root, [name for _kind, name in folders]),
-            strict=True):
-        for filename, path in files:
-            if filename in NOT_MEDIA:
-                continue
-            stem = Path(filename).stem.lower()
-            owner = max((key for key in folded if stem.startswith(key)),
-                        key=len, default=None)
-            if owner is not None:
-                found[folded[owner]].append(SourceMedia(source_kind=kind, path=path))
-
-    return [SourceGame(**{**vars(game), "media": tuple(found.get(game.key, ()))})
+    """Attach each game's artwork, filed under the game's key."""
+    found = layouts.door().read("popper", media_root, {game.key: (game.key,) for game in games})
+    return [SourceGame(**{**vars(game), "media": tuple(
+        SourceMedia(source_kind=folder, path=path)
+        for folder, path, _shared in found.get(game.key, ()))})
             for game in games]
 
 
 def _holds_media(folder: Path) -> bool:
-    """Whether a folder is an emulator's media directory: it has one of Popper's folders."""
-    known = {name.lower() for name in MEDIA_FOLDERS}
-    return any(name.lower() in known for _kind, name in _media_folders(folder))
+    return bool(layouts.door().holds_popper_media(folder))
 
 
 def media_folder(emulator: str, recorded: str, root: Path, chosen: str = "") -> Path:
@@ -284,7 +235,7 @@ def media_folder(emulator: str, recorded: str, root: Path, chosen: str = "") -> 
     """
     if chosen:
         pointed = Path(chosen)
-        inside = next((name for _kind, name in _media_folders(pointed)
+        inside = next((name for _kind, name in layouts.door().popper_folders(pointed)
                        if name.lower() == emulator.lower()), "")
         if inside:
             return pointed / inside

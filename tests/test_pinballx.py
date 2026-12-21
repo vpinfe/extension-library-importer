@@ -194,6 +194,18 @@ class UnlistedFolderTests(unittest.TestCase):
         self.assertEqual([(one.source_kind, Path(one.path).name) for one in games[0].media],
                          [("Cards", "Taxi.png")])
 
+    def test_two_entries_with_one_name_are_each_found_by_their_own_description(self) -> None:
+        self._touch("Table Images", "Taxi (Williams 1988).png")
+        self._touch("Table Images", "Taxi (Bally).png")
+        from vpinfe_ext_library_importer.source import SourceGame
+
+        games = self.pinballx.read_media(self.root, [
+            SourceGame(key="Cab", display_name="Taxi (Williams 1988)"),
+            SourceGame(key="Cab", display_name="Taxi (Bally)")])
+
+        self.assertEqual({Path(one.path).name for one in games[0].media},
+                         {"Taxi (Williams 1988).png", "Taxi (Bally).png"})
+
 
 class SharedMediaTests(unittest.TestCase):
     """PinballY files the real DMD pictures under each system and the instruction cards and

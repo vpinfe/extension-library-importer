@@ -22,6 +22,7 @@ from . import (
     adopt,
     beside,
     folders,
+    layouts,
     logos,
     mapping,
     pinballx,
@@ -214,6 +215,8 @@ def _preview(library: SourceLibrary) -> dict:
 
 def build(ctx: Any) -> None:
     """Register the routes, and keep what core may read in step with the setting."""
+    layouts.use(ctx.media_layouts)
+
     def follow_the_setting(*extra: str) -> None:
         """Tell core every folder this import will actually read from.
 
