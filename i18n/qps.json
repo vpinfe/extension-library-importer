@@ -27,7 +27,6 @@
   "job.detail_filled": "Ḿàđè {made:n}, ƒîŀŀèđ {filled}, ƒàîŀèđ {failed:n}",
   "job.detail_stopped_filled": "Ḿàđè {made}, ƒîŀŀèđ {filled}, ƒàîŀèđ {failed:n}, šţöþþèđ ŵîţĥ {left:n} ŀèƒţ",
   "wizard.source.title": "Îɱþöřţ à Ŀîƀřàřý",
-  "wizard.source.help": "Ŵĥèřè àřè ýöûř ĝàɱèš çöɱîñĝ ƒřöɱ?",
   "wizard.source.source_type.label": "Îɱþöřţîñĝ Ƒřöɱ",
   "wizard.source.pinballx.help": "Ýöûř ĝàɱèš àñđ ţĥè ɱèđîà ƀèšîđè ţĥèɱ",
   "wizard.source.popper.help": "Ýöûř ĝàɱèš àñđ ţĥè ɱèđîà ƀèšîđè ţĥèɱ",

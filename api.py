@@ -669,7 +669,6 @@ def build(ctx: Any) -> None:
         return {
             "step": "source",
             "title": ctx.t("wizard.source.title"),
-            "help": ctx.t("wizard.source.help"),
             "fields": [
                 {"key": "source_type", "type": "select",
                  "label": ctx.t("wizard.source.source_type.label"),

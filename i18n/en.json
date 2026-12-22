@@ -27,7 +27,6 @@
   "job.detail_filled": "Made {made:n}, filled {filled}, failed {failed:n}",
   "job.detail_stopped_filled": "Made {made}, filled {filled}, failed {failed:n}, stopped with {left:n} left",
   "wizard.source.title": "Import a Library",
-  "wizard.source.help": "Where are your games coming from?",
   "wizard.source.source_type.label": "Importing From",
   "wizard.source.pinballx.help": "Your games and the media beside them",
   "wizard.source.popper.help": "Your games and the media beside them",
@@ -132,7 +131,7 @@
   "wizard.summary.skipped": "Skipped",
   "wizard.summary.skipped_count": "{count:n} not selected",
   "wizard.summary.how": "How",
-  "wizard.summary.choice":"Copy or Move",
+  "wizard.summary.choice": "Copy or Move",
   "wizard.summary.how.copy": "Copy",
   "wizard.summary.how.move": "Move",
   "wizard.summary.how.in_place": "Each loose table gets a folder of its own where it lies",
@@ -376,8 +375,8 @@
   "wizard.media.leftover.for_two": "for {first} and {second}",
   "wizard.media.leftover.for_many": "for games like {first} and {second}",
   "wizard.media.fetch.help": "Fills in any picture a game is missing from VPinMediaDB, a free community collection. Never replaces yours.",
-  "wizard.summary.wheel_images.wheels":"Used as wheels",
-  "wizard.summary.wheel_images.logos":"Used as logos",
+  "wizard.summary.wheel_images.wheels": "Used as wheels",
+  "wizard.summary.wheel_images.logos": "Used as logos",
   "wizard.summary.added": "Added",
   "wizard.summary.not_added": "Not added"
 }
