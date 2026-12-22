@@ -1,6 +1,6 @@
 {
   "name": "Library Importer",
-  "description": "Converts a frontend's library, or a folder of tables, into game folders",
+  "description": "Imports another frontend's library",
   "action.import.label": "Import a Library",
   "action.import.description": "Convert a frontend's library, or a folder of tables, into game folders",
   "reason.no_source": "No source has been chosen",
