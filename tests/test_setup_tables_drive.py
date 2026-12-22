@@ -93,8 +93,12 @@ class SetupTablesDrive(unittest.TestCase):
                     # Next waits for an answer where the program is not found, which
                     # depends on the machine, so the walk answers the same way everywhere.
                     await choose(t("manager.setup.vpx.none"))
+                # Next on the Media step waits for a key, which no run here has.
+                move = ((lambda: click_text(f"{CARD} button", t("word.skip")))
+                        if before == t("manager.setup.media.title")
+                        else (lambda: browser.click(FORWARD)))
                 await walk.act(
-                    lambda: browser.click(FORWARD),
+                    move,
                     mark=f"window.fromTitle = {json.dumps(before)}",
                     until=(f"(document.querySelector({json.dumps(TITLE)}) || {{innerText: ''}})"
                            ".innerText.trim() !== window.fromTitle"))
