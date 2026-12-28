@@ -6,6 +6,7 @@
   "source": "https://github.com/vpinfe/extension-library-importer",
   "picture": "logo.png",
   "requires_platform": 2,
+  "min_vpinfe": "3.2.0",
   "scopes": ["games:read", "games:write", "filesystem:read", "config:read",
              "config:write"],
   "capabilities": ["ui:mount", "config:own", "fs:read", "fs:write"],
